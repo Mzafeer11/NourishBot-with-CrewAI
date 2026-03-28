@@ -1,11 +1,9 @@
-import json
 import os
 import base64
 import requests
 from langchain.tools import tool
-from PIL import Image
-from ibm_watsonx_ai import Credentials, APIClient
-from ibm_watsonx_ai.foundation_models import ModelInference
+from openai import OpenAI
+from openai import AuthenticationError, PermissionDeniedError, APIStatusError
 from io import BytesIO
 from typing import List, Optional
 import logging
@@ -13,12 +11,54 @@ logging.basicConfig(level=logging.INFO)
 
 logging.info("Extracting ingredients from image...")
 
-credentials = Credentials(
-                   url = "https://us-south.ml.cloud.ibm.com",
-                   # api_key = "<YOUR_API_KEY>" # Normally you'd put an API key here, but we've got you covered here
-                  )
-client = APIClient(credentials)
-project_id = "skills-network"
+GITHUB_MODELS_BASE_URL = os.getenv("GITHUB_MODELS_BASE_URL", "https://models.inference.ai.azure.com")
+VISION_MODEL_ID = os.getenv("GITHUB_MODELS_VISION_MODEL", "openai/gpt-4o-mini")
+TEXT_MODEL_ID = os.getenv("GITHUB_MODELS_TEXT_MODEL", "openai/gpt-4.1-mini")
+
+
+def _get_github_models_client() -> OpenAI:
+    token = os.getenv("GITHUB_TOKEN")
+    if not token:
+        raise RuntimeError(
+            "Missing GITHUB_TOKEN. Create a fine-grained GitHub token with GitHub Models access and set it as environment variable GITHUB_TOKEN."
+        )
+
+    return OpenAI(base_url=GITHUB_MODELS_BASE_URL, api_key=token)
+
+
+def _chat_with_github_models(messages: List[dict], model_id: str, max_tokens: int) -> str:
+    client = _get_github_models_client()
+
+    try:
+        response = client.chat.completions.create(
+            model=model_id,
+            messages=messages,
+            max_tokens=max_tokens,
+        )
+    except AuthenticationError as exc:
+        raise RuntimeError(
+            "GitHub Models authentication failed (401). Verify GITHUB_TOKEN is valid and not expired."
+        ) from exc
+    except PermissionDeniedError as exc:
+        raise RuntimeError(
+            "GitHub Models permission denied (403). Your fine-grained token likely lacks Models access. Grant Models permission and retry."
+        ) from exc
+    except APIStatusError as exc:
+        status_code = getattr(exc, "status_code", "unknown")
+        raise RuntimeError(
+            f"GitHub Models request failed with status {status_code}. Check token scope, model availability, and request payload."
+        ) from exc
+    except Exception as exc:
+        raise RuntimeError(f"GitHub Models request failed: {exc}") from exc
+
+    if not response.choices:
+        raise RuntimeError("GitHub Models returned no choices.")
+
+    content = response.choices[0].message.content
+    if not content:
+        raise RuntimeError("GitHub Models returned empty content.")
+
+    return content
 
 
 class ExtractIngredientsTool():
@@ -45,14 +85,7 @@ class ExtractIngredientsTool():
         # Encode the image to a base64 string
         encoded_image = base64.b64encode(image_bytes.read()).decode("utf-8")
 
-        # Call the model with the encoded image
-        model = ModelInference(
-            model_id="meta-llama/llama-3-2-90b-vision-instruct",
-            credentials=credentials,
-            project_id=project_id,
-            params={"max_tokens": 300},
-        )
-        response = model.chat(
+        response_text = _chat_with_github_models(
             messages=[
                 {
                     "role": "user",
@@ -61,10 +94,12 @@ class ExtractIngredientsTool():
                         {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + encoded_image}}
                     ],
                 }
-            ]
+            ],
+            model_id=VISION_MODEL_ID,
+            max_tokens=300,
         )
 
-        return response['choices'][0]['message']['content']
+        return response_text
 
 
 class FilterIngredientsTool:
@@ -95,14 +130,6 @@ class DietaryFilterTool:
         if not dietary_restrictions:
             return ingredients
 
-        # Initialize the WatsonX model
-        model = ModelInference(
-            model_id="ibm/granite-4-h-small",
-            credentials=credentials,
-            project_id=project_id,
-            params={"max_tokens": 150},
-        )
-
         # Create a prompt for the LLM to filter ingredients
         prompt = f"""
         You are an AI nutritionist specialized in dietary restrictions. 
@@ -112,8 +139,7 @@ class DietaryFilterTool:
         Return only the compliant ingredients as a comma-separated list with no additional commentary.
         """
 
-        # Send the prompt to the model for filtering
-        response = model.chat(
+        response_text = _chat_with_github_models(
             messages=[
                 {
                     "role": "user",
@@ -121,11 +147,13 @@ class DietaryFilterTool:
                         {"type": "text", "text": prompt}
                     ],
                 }
-            ]
+            ],
+            model_id=TEXT_MODEL_ID,
+            max_tokens=150,
         )
 
         # Parse the response to return the filtered list
-        filtered = response['choices'][0]['message']['content'].strip().lower()
+        filtered = response_text.strip().lower()
         filtered_list = [item.strip() for item in filtered.split(',') if item.strip()]
         return filtered_list
 
@@ -154,13 +182,6 @@ class NutrientAnalysisTool():
         # Encode the image to a base64 string
         encoded_image = base64.b64encode(image_bytes.read()).decode("utf-8")
 
-        # Call the model with the encoded image
-        model = ModelInference(
-            model_id="meta-llama/llama-3-2-90b-vision-instruct",
-            credentials=credentials,
-            project_id=project_id,
-            params={"max_tokens": 300},
-        )
         # Assistant prompt (can be customized)
         assistant_prompt = """
             You are an expert nutritionist. Your task is to analyze the food items displayed in the image and provide a detailed nutritional assessment using the following format:
@@ -183,7 +204,7 @@ class NutrientAnalysisTool():
         For precise dietary advice or medical guidance, consult a qualified nutritionist or healthcare provider.
         Format your response exactly like the template above to ensure consistency.
         """
-        response = model.chat(
+        response_text = _chat_with_github_models(
             messages=[
                 {
                     "role": "user",
@@ -192,7 +213,9 @@ class NutrientAnalysisTool():
                         {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + encoded_image}}
                     ],
                 }
-            ]
+            ],
+            model_id=VISION_MODEL_ID,
+            max_tokens=300,
         )
 
-        return response['choices'][0]['message']['content']
+        return response_text

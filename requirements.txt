@@ -77,7 +77,6 @@ hyperframe==6.0.1
 ibm-cos-sdk==2.13.6
 ibm-cos-sdk-core==2.13.6
 ibm-cos-sdk-s3transfer==2.13.6
-ibm_watsonx_ai==1.1.20
 idna==3.10
 image==1.5.33
 importlib_metadata==8.5.0
@@ -224,7 +223,7 @@ typing_extensions==4.12.2
 tzdata==2024.2
 urllib3==2.3.0
 uv==0.5.16
-uvicorn==0.34.0
+uvicorn==0.34.1
 uvloop==0.21.0
 watchfiles==1.0.3
 wcwidth==0.2.13

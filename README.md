@@ -4,9 +4,12 @@ app_file: app.py
 sdk: gradio
 sdk_version: 5.12.0
 ---
+
 # AI NutriCoach (aka AI Dietary Crew)
 
-AI NutriCoach is an AI-powered nutrition assistant that leverages advanced vision models and natural language processing to detect ingredients from food images, filter ingredients based on dietary restrictions, estimate calories, provide detailed nutrient analysis, and generate recipe suggestions. This project demonstrates the use of CrewAI, WatsonX, and other AI tools to deliver insightful and personalized nutritional feedback.
+AI NutriCoach is an AI-powered nutrition assistant that leverages advanced vision models and natural language processing to detect ingredients from food images, filter ingredients based on dietary restrictions, estimate calories, provide detailed nutrient analysis, and generate recipe suggestions. This project demonstrates the use of CrewAI, GitHub Models, and other AI tools to deliver insightful and personalized nutritional feedback.
+
+Note: This project was learned and adapted from an IBM course, then extended and customized for this repository.
 
 ## Features
 
@@ -50,24 +53,32 @@ The project is built using the CrewAI framework, which organizes agents and task
 
 1. **Clone the repository**:
    ```bash
-   git clone https://github.com/HaileyTQuach/Smart-Nutritional-App.git
-   cd Smart-Nutritional-App
+  git clone https://github.com/Mzafeer11/NourishBot-using-CrewAI.git
+  cd NourishBot-using-CrewAI
    ```
 2. **Create and activate a virtual environment**:
-  ```bash
-  python -m venv venv
-  source venv/bin/activate  # On Windows: venv\Scripts\activate
-  ```
+
+```bash
+python -m venv venv
+source venv/bin/activate  # On Windows: venv\Scripts\activate
+```
+
 3. **Install the required dependencies:**
-  ```bash
-  pip install -r requirements.txt
-  ```
+
+```bash
+pip install -r requirements.txt
+```
+
 4. **Create a .env file in the root directory with the following keys**:
    ```bash
-    WATSONX_API_KEY=your_watsonx_api_key
-    WATSONX_URL=your_watsonx_url
-    WATSONX_PROJECT_ID=your_watsonx_project_id
-   ```
+   GITHUB_TOKEN=your_fine_grained_github_token
+
+  # Optional overrides
+  GITHUB_MODELS_BASE_URL=https://models.inference.ai.azure.com
+  GITHUB_MODELS_VISION_MODEL=openai/gpt-4o-mini
+  GITHUB_MODELS_TEXT_MODEL=openai/gpt-4.1-mini
+  ```
+
 ## Usage
 ### Run the Application
 
