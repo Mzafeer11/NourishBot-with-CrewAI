@@ -148,6 +148,23 @@ def analyze_food(image, dietary_restrictions, workflow_type, progress=gr.Progres
         final_output = final_output.to_dict()
 
         if workflow_type == "recipe":
+            ingredient_task_output = str(final_output.get("ingredient_detection_task", "")).lower()
+            tool_failed_markers = [
+                "unable to extract ingredients",
+                "technical error",
+                "error while trying to use the tool",
+                "github models request failed",
+                "400 bad request",
+            ]
+            if any(marker in ingredient_task_output for marker in tool_failed_markers):
+                return (
+                    "## Error\n\n"
+                    "Ingredient extraction failed, so recipe generation was stopped to avoid unreliable output.\n\n"
+                    "**What to do**\n"
+                    "- Set a supported vision model via `GITHUB_MODELS_VISION_MODEL` (e.g. `gpt-4o-mini`).\n"
+                    "- Optionally set fallback models via `GITHUB_MODELS_VISION_MODELS` (comma-separated).\n"
+                    "- Verify token has GitHub Models permission.\n"
+                )
             return format_recipe_output(final_output)
 
         return format_analysis_output(final_output)

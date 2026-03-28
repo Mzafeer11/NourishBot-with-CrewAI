@@ -12,8 +12,40 @@ logging.basicConfig(level=logging.INFO)
 logging.info("Extracting ingredients from image...")
 
 GITHUB_MODELS_BASE_URL = os.getenv("GITHUB_MODELS_BASE_URL", "https://models.inference.ai.azure.com")
-VISION_MODEL_ID = os.getenv("GITHUB_MODELS_VISION_MODEL", "openai/gpt-4o-mini")
-TEXT_MODEL_ID = os.getenv("GITHUB_MODELS_TEXT_MODEL", "openai/gpt-4.1-mini")
+
+
+def _parse_model_candidates(primary_var: str, list_var: str, defaults: List[str]) -> List[str]:
+    primary = os.getenv(primary_var, "").strip()
+    candidates: List[str] = []
+    if primary:
+        candidates.append(primary)
+
+    list_value = os.getenv(list_var, "").strip()
+    if list_value:
+        candidates.extend([item.strip() for item in list_value.split(",") if item.strip()])
+
+    candidates.extend(defaults)
+
+    # Keep order while removing duplicates.
+    seen = set()
+    ordered: List[str] = []
+    for model_name in candidates:
+        if model_name not in seen:
+            seen.add(model_name)
+            ordered.append(model_name)
+    return ordered
+
+
+VISION_MODEL_CANDIDATES = _parse_model_candidates(
+    "GITHUB_MODELS_VISION_MODEL",
+    "GITHUB_MODELS_VISION_MODELS",
+    ["gpt-4o-mini", "gpt-4.1-mini", "openai/gpt-4o-mini"],
+)
+TEXT_MODEL_CANDIDATES = _parse_model_candidates(
+    "GITHUB_MODELS_TEXT_MODEL",
+    "GITHUB_MODELS_TEXT_MODELS",
+    ["gpt-4o-mini", "gpt-4.1-mini", "openai/gpt-4.1-mini"],
+)
 
 
 def _get_github_models_client() -> OpenAI:
@@ -26,39 +58,65 @@ def _get_github_models_client() -> OpenAI:
     return OpenAI(base_url=GITHUB_MODELS_BASE_URL, api_key=token)
 
 
-def _chat_with_github_models(messages: List[dict], model_id: str, max_tokens: int) -> str:
+def _chat_with_github_models(messages: List[dict], model_candidates: List[str], max_tokens: int) -> str:
     client = _get_github_models_client()
+    last_error = None
 
-    try:
-        response = client.chat.completions.create(
-            model=model_id,
-            messages=messages,
-            max_tokens=max_tokens,
-        )
-    except AuthenticationError as exc:
-        raise RuntimeError(
-            "GitHub Models authentication failed (401). Verify GITHUB_TOKEN is valid and not expired."
-        ) from exc
-    except PermissionDeniedError as exc:
-        raise RuntimeError(
-            "GitHub Models permission denied (403). Your fine-grained token likely lacks Models access. Grant Models permission and retry."
-        ) from exc
-    except APIStatusError as exc:
-        status_code = getattr(exc, "status_code", "unknown")
-        raise RuntimeError(
-            f"GitHub Models request failed with status {status_code}. Check token scope, model availability, and request payload."
-        ) from exc
-    except Exception as exc:
-        raise RuntimeError(f"GitHub Models request failed: {exc}") from exc
+    if not model_candidates:
+        raise RuntimeError("No candidate models configured for GitHub Models request.")
 
-    if not response.choices:
-        raise RuntimeError("GitHub Models returned no choices.")
+    for model_id in model_candidates:
+        try:
+            response = client.chat.completions.create(
+                model=model_id,
+                messages=messages,
+                max_tokens=max_tokens,
+            )
+        except AuthenticationError as exc:
+            raise RuntimeError(
+                "GitHub Models authentication failed (401). Verify GITHUB_TOKEN is valid and not expired."
+            ) from exc
+        except PermissionDeniedError as exc:
+            raise RuntimeError(
+                "GitHub Models permission denied (403). Your fine-grained token likely lacks Models access. Grant Models permission and retry."
+            ) from exc
+        except APIStatusError as exc:
+            status_code = getattr(exc, "status_code", "unknown")
+            response_text = ""
+            if getattr(exc, "response", None) is not None:
+                try:
+                    response_text = exc.response.text
+                except Exception:
+                    response_text = ""
 
-    content = response.choices[0].message.content
-    if not content:
-        raise RuntimeError("GitHub Models returned empty content.")
+            # Model-specific 400 errors are common across providers; try next candidate model.
+            if status_code == 400:
+                last_error = (
+                    f"Model '{model_id}' returned 400 Bad Request. "
+                    f"Response: {response_text[:500]}"
+                )
+                continue
 
-    return content
+            raise RuntimeError(
+                f"GitHub Models request failed with status {status_code}. Check token scope, model availability, and request payload."
+            ) from exc
+        except Exception as exc:
+            raise RuntimeError(f"GitHub Models request failed: {exc}") from exc
+
+        if not response.choices:
+            raise RuntimeError(f"GitHub Models returned no choices for model '{model_id}'.")
+
+        content = response.choices[0].message.content
+        if not content:
+            raise RuntimeError(f"GitHub Models returned empty content for model '{model_id}'.")
+
+        return content
+
+    tried = ", ".join(model_candidates)
+    raise RuntimeError(
+        "GitHub Models request failed for all candidate models. "
+        f"Tried: [{tried}]. Last error: {last_error or 'unknown'}"
+    )
 
 
 class ExtractIngredientsTool():
@@ -95,7 +153,7 @@ class ExtractIngredientsTool():
                     ],
                 }
             ],
-            model_id=VISION_MODEL_ID,
+            model_candidates=VISION_MODEL_CANDIDATES,
             max_tokens=300,
         )
 
@@ -148,7 +206,7 @@ class DietaryFilterTool:
                     ],
                 }
             ],
-            model_id=TEXT_MODEL_ID,
+            model_candidates=TEXT_MODEL_CANDIDATES,
             max_tokens=150,
         )
 
@@ -214,7 +272,7 @@ class NutrientAnalysisTool():
                     ],
                 }
             ],
-            model_id=VISION_MODEL_ID,
+            model_candidates=VISION_MODEL_CANDIDATES,
             max_tokens=300,
         )
 
