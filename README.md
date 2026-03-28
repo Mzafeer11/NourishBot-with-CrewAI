@@ -53,8 +53,8 @@ The project is built using the CrewAI framework, which organizes agents and task
 
 1. **Clone the repository**:
    ```bash
-  git clone https://github.com/Mzafeer11/NourishBot-using-CrewAI.git
-  cd NourishBot-using-CrewAI
+  git clone https://github.com/Mzafeer11/NourishBot-with-CrewAI.git
+  cd NourishBot-with-CrewAI
    ```
 2. **Create and activate a virtual environment**:
 
@@ -117,7 +117,7 @@ python main.py train <n_iterations> <output_filename> <image_path> <dietary_rest
 ## File Structure
 
 ```
-Smart-Nutritional-App-Crew/
+NourishBot-with-CrewAI/
 │
 ├── config/
 │   ├── agents.yaml               # Configuration for agents
