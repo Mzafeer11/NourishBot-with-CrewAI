@@ -1,6 +1,7 @@
 import gradio as gr
 import base64
 import time
+import traceback
 from src.crew import NourishBotRecipeCrew, NourishBotAnalysisCrew
 
 def format_recipe_output(final_output):
@@ -114,40 +115,55 @@ def analyze_food(image, dietary_restrictions, workflow_type, progress=gr.Progres
     :return: Result from the NourishBot workflow.
     """
     
-    image.save("uploaded_image.jpg")  # Save the uploaded image temporarily
-    image_path = "uploaded_image.jpg"
+    try:
+        if image is None:
+            return "Please upload an image before clicking Analyze."
 
-    inputs = {
-        'uploaded_image': image_path,
-        'dietary_restrictions': dietary_restrictions,
-        'workflow_type': workflow_type
-    }
-    
-    # Initialize the appropriate crew instance based on workflow type
-    if workflow_type == "recipe":
-        crew_instance = NourishBotRecipeCrew(
-            image_data=image_path,
-            dietary_restrictions=dietary_restrictions
+        if workflow_type not in ["recipe", "analysis"]:
+            return "Please select a workflow type: 'recipe' or 'analysis'."
+
+        image.save("uploaded_image.jpg")  # Save the uploaded image temporarily
+        image_path = "uploaded_image.jpg"
+
+        inputs = {
+            'uploaded_image': image_path,
+            'dietary_restrictions': dietary_restrictions,
+            'workflow_type': workflow_type
+        }
+
+        # Initialize the appropriate crew instance based on workflow type
+        if workflow_type == "recipe":
+            crew_instance = NourishBotRecipeCrew(
+                image_data=image_path,
+                dietary_restrictions=dietary_restrictions
+            )
+        else:
+            crew_instance = NourishBotAnalysisCrew(
+                image_data=image_path
+            )
+
+        # Run the crew workflow and get the result
+        crew_obj = crew_instance.crew()
+        final_output = crew_obj.kickoff(inputs=inputs)
+        final_output = final_output.to_dict()
+
+        if workflow_type == "recipe":
+            return format_recipe_output(final_output)
+
+        return format_analysis_output(final_output)
+    except Exception as exc:
+        tb = traceback.format_exc(limit=8)
+        return (
+            "## Error\n\n"
+            f"**Type:** `{type(exc).__name__}`\n\n"
+            f"**Message:** `{str(exc)}`\n\n"
+            "**Troubleshooting**\n"
+            "- Ensure `GITHUB_TOKEN` is set from Kaggle Secrets.\n"
+            "- Confirm the token has GitHub Models permissions.\n"
+            "- Try using one of the provided example images first.\n\n"
+            "**Traceback (last frames):**\n"
+            f"```\n{tb}\n```"
         )
-    elif workflow_type == "analysis":
-        crew_instance = NourishBotAnalysisCrew(
-            image_data=image_path
-        )
-    else:
-        return "Invalid workflow type. Choose 'recipe' or 'analysis'."
-
-    # Run the crew workflow and get the result
-    crew_obj = crew_instance.crew()
-    final_output = crew_obj.kickoff(inputs=inputs)
-
-    final_output = final_output.to_dict()
-
-    if workflow_type == "recipe":
-        recipe_markdown = format_recipe_output(final_output)
-        return recipe_markdown
-    elif workflow_type == "analysis":
-        nutrient_markdown = format_analysis_output(final_output)
-        return nutrient_markdown
     
 # Define custom CSS for styling
 css = """
