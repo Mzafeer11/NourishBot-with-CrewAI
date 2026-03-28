@@ -19,6 +19,7 @@ class BaseNourishBotCrew:
     tasks_config_path = os.path.join(CONFIG_DIR, 'tasks.yaml')
     
     def __init__(self, image_data, dietary_restrictions: str = None):
+        self._configure_llm_environment()
         self.image_data = image_data
         self.dietary_restrictions = dietary_restrictions
 
@@ -27,6 +28,26 @@ class BaseNourishBotCrew:
         
         with open(self.tasks_config_path, 'r') as f:
             self.tasks_config = yaml.safe_load(f)
+
+    @staticmethod
+    def _configure_llm_environment() -> None:
+        """Map GitHub Models env vars to OpenAI-compatible vars expected by LiteLLM/CrewAI."""
+        github_token = os.getenv("GITHUB_TOKEN")
+        if not github_token and not os.getenv("OPENAI_API_KEY"):
+            raise RuntimeError(
+                "Missing credentials: set GITHUB_TOKEN (recommended) or OPENAI_API_KEY before running the crew."
+            )
+
+        # LiteLLM looks for OPENAI_API_KEY / OPENAI_API_BASE in OpenAI-compatible mode.
+        if github_token and not os.getenv("OPENAI_API_KEY"):
+            os.environ["OPENAI_API_KEY"] = github_token
+
+        github_base = os.getenv("GITHUB_MODELS_BASE_URL", "https://models.inference.ai.azure.com")
+        os.environ.setdefault("OPENAI_API_BASE", github_base)
+        os.environ.setdefault("OPENAI_BASE_URL", github_base)
+
+        # Ensure a default model exists for any agent that relies on CrewAI's default LLM path.
+        os.environ.setdefault("OPENAI_MODEL_NAME", "gpt-4o-mini")
 
     @agent
     def ingredient_detection_agent(self) -> Agent:
